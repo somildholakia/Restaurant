@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {courses,dishes,addDays,clock,getSlots,showSlot} from '../menu.mjs';
+import {courses,dishes,addDays,clock,getSlots,showSlot,upcoming} from '../menu.mjs';
 const now={date:'2026-12-02',minutes:17*60+45};
 test('catalogue dishes have unique names, courses, finite positive prices and marked vegetarian options',()=>{
   assert.equal(new Set(dishes.map(d=>d.name)).size,dishes.length);
@@ -20,4 +20,9 @@ test('availability varies by day and group size with same-day minimum notice',()
 });
 test('local booking date changes at Mumbai midnight',()=>{
   assert.deepEqual(clock(new Date('2026-12-01T18:30:00Z')),{date:'2026-12-02',minutes:0});
+});
+
+test('suggests the next three open dates and rejects calendar rollover',()=>{
+  assert.deepEqual(upcoming(2,{date:'2026-12-06',minutes:23*60}),['2026-12-08','2026-12-09','2026-12-10']);
+  assert.deepEqual(getSlots('2027-02-30',2,{date:'2027-02-20',minutes:0}),[]);
 });

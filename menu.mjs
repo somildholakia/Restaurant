@@ -21,10 +21,16 @@ export function addDays(date,days) {
 }
 export function getSlots(date,guests,now=clock()) {
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<now.date||date>addDays(now.date,30)||!Number.isInteger(guests)||guests<1||guests>6) return [];
-  const day = new Date(date+'T12:00:00Z').getUTCDay();
+  const parsed = new Date(date+'T12:00:00Z');
+  if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==date) return [];
+  const day = parsed.getUTCDay();
   if(!Number.isFinite(day)||day===1) return [];
   return [18*60,18*60+30,19*60,19*60+30,20*60,20*60+30,21*60,21*60+30].filter(minutes =>
     (day===0||day>=5||minutes<=20*60+30) && (guests<5||minutes%60===0) && (date!==now.date||minutes>=now.minutes+30)
   );
 }
 export function showSlot(minutes) {return `${Math.floor(minutes/60)-12}:${String(minutes%60).padStart(2,'0')} PM`;}
+
+export function upcoming(guests,now=clock()) {
+  return Array.from({length:7},(_,offset)=>addDays(now.date,offset)).filter(date=>getSlots(date,guests,now).length).slice(0,3);
+}

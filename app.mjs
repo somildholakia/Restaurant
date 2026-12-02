@@ -1,4 +1,4 @@
-import { courses,dishes,rupees,clock,addDays,getSlots,showSlot } from './menu.mjs';
+import { courses,dishes,rupees,clock,addDays,getSlots,showSlot,upcoming } from './menu.mjs';
 
 const $ = s => document.querySelector(s);
 const make = (tag, text, cls) => {
@@ -41,11 +41,24 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&toggle.getAttribute
 
 const dialog=$('#booking'), form=$('#booking-form'), confirm=$('#confirmation'), date=$('#date'), guests=$('#guests'), slot=$('#slot'), status=$('#booking-status'), submit=$('button[type=submit]');
 let opener;
+const quickDates=$('#quick-dates');
+const shortDay=new Intl.DateTimeFormat('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'Asia/Kolkata'});
+function renderQuickDates(now){
+  const dates=upcoming(Number(guests.value),now), current=[...quickDates.children].map(button=>button.dataset.date);
+  if(dates.join()!==current.join()) quickDates.replaceChildren(...dates.map(value=>{
+    const button=make('button',shortDay.format(new Date(value+'T12:00:00Z')),'quick-date');
+    button.type='button';button.dataset.date=value;
+    button.addEventListener('click',()=>{date.value=value;refreshSlots();});
+    return button;
+  }));
+  for(const button of quickDates.children) button.setAttribute('aria-pressed',String(button.dataset.date===date.value));
+}
 function refreshSlots() {
   const now=clock(), old=slot.value;
   date.min=now.date;
   date.max=addDays(now.date,30);
   const options=getSlots(date.value,Number(guests.value),now);
+  renderQuickDates(now);
   slot.replaceChildren();
   const prompt=new Option(options.length?'Choose a time':'No times available','');
   prompt.disabled=true;prompt.selected=true;
@@ -63,7 +76,6 @@ document.querySelectorAll('.book').forEach(button=>button.addEventListener('clic
 }));
 date.addEventListener('change',refreshSlots);
 guests.addEventListener('change',refreshSlots);
-slot.addEventListener('change',()=>slot.setCustomValidity(''));
 form.addEventListener('submit',e=>{
   e.preventDefault();
   if(!getSlots(date.value,Number(guests.value)).includes(Number(slot.value))) {

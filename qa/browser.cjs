@@ -1,0 +1,61 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),path=require('node:path');
+const {chromium}=require('playwright');
+const types={'.mjs':'application/javascript','.html':'text/html; charset=utf-8','.css':'text/css','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml'};
+const server=http.createServer((req,res)=>{
+ const fn=path.join(process.cwd(),'dist',req.url==='/'?'index.html':req.url);
+ if(!fs.existsSync(fn)){res.writeHead(404).end();return;}
+ res.setHeader('Content-Type',types[path.extname(fn)]||'text/plain');fs.createReadStream(fn).pipe(res);
+});
+(async()=>{
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined,args:['--no-sandbox']});
+ try{
+ const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('response',response=>{if(response.status()>=400)errors.push(response.url()+': '+response.status());});
+ const base=process.env.DEMO_URL||('http://127.0.0.1:'+server.address().port);
+ await page.goto(base,{waitUntil:'networkidle',timeout:25000});
+ assert.match(await page.title(),/Saffron & Ember/);
+ await page.getByRole('heading',{name:'Good food. Slow evenings.'}).waitFor();
+ assert.equal(await page.locator('.dish').count(),8);
+ if(process.env.SCREENSHOT_PATH) await page.screenshot({path:process.env.SCREENSHOT_PATH,type:'jpeg',quality:85});
+ await page.getByRole('button',{name:'From the fire'}).click();
+ assert.equal(await page.locator('.dish').count(),3);
+ await page.getByLabel('Vegetarian only').check();
+ assert.equal(await page.locator('.dish').count(),1);
+ assert.match(await page.locator('.dish').first().innerText(),/Coal-Roasted Pumpkin/);
+ const open=page.getByRole('button',{name:'Reserve a table'}).first();
+ await open.click();
+ const dialog=page.getByRole('dialog'); await dialog.waitFor();
+ const quick=page.getByRole('group',{name:'Next available evenings'}).getByRole('button').first();
+ await quick.click();
+ assert.equal(await quick.getAttribute('aria-pressed'),'true');
+ assert.ok(await page.getByLabel('Date',{exact:true}).inputValue());
+ const demo=await import('../menu.mjs');
+ const now=demo.clock(),dates=Array.from({length:7},(_,i)=>demo.addDays(now.date,i+1)),monday=dates.find(x=>new Date(x+'T12:00:00Z').getUTCDay()===1);
+ await page.getByLabel('Date',{exact:true}).fill(monday);
+ assert.equal(await page.getByRole('button',{name:'Confirm sample reservation'}).isDisabled(),true);
+ const friday=dates.find(x=>new Date(x+'T12:00:00Z').getUTCDay()===5);
+ await page.getByLabel('Date',{exact:true}).fill(friday);
+ await page.getByLabel('Guests',{exact:true}).selectOption('6');
+ assert.equal(await page.locator('#slot option').count(),5);
+ await page.getByLabel('Time',{exact:true}).selectOption('1080');
+ await page.getByRole('button',{name:'Confirm sample reservation'}).click();
+ assert.match(await page.locator('#summary').innerText(),/6 guests.*6:00 PM IST.*No real booking/);
+ await page.getByRole('button',{name:'Change selection'}).click();
+ assert.equal(await page.getByLabel('Time',{exact:true}).inputValue(),'1080');
+ await page.keyboard.press('Escape');
+ await dialog.waitFor({state:'hidden'});
+ assert.equal(await open.evaluate(n=>document.activeElement===n),true);
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(base,{waitUntil:'networkidle'});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth),true);
+ const nav=page.locator('.nav-toggle');
+ await nav.click();
+ assert.equal(await nav.getAttribute('aria-expanded'),'true');
+ await page.getByRole('link',{name:'The menu',exact:true}).click();
+ assert.equal(await nav.getAttribute('aria-expanded'),'false');
+ assert.deepEqual(errors,[]);
+ console.log('Browser checks passed: desktop, mobile, menu filters, sample booking/date logic, edit, keyboard dismissal and focus restoration; no errors.');
+ }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);process.exit(1);});
