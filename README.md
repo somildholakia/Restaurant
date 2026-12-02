@@ -64,3 +64,7 @@ This release keeps the restaurant entirely fictional. It expands eight dishes to
 | 10 | Added a four-course coast sample and per-menu story/allergen notes distinct from à-la-carte prices. | Tests resolve every menu dish and verify the four course lines and disclosures. |
 | 11 | Expanded visit guidance without inventing a real address, phone number, payment, or booking; kept Mumbai sample hours and sample availability. | Browser opens visit guide and reruns time, reservation, amendment, cancellation, and calendar tests. |
 | 12 | Added keyboard focus directly to the first matching card and a lightweight plaintext filtered-menu export; rechecked 320/390px and reduced-motion mode. | Browser inspects the file's filtered contents, focus destination, 44px controls, first-screen actions, and touch dialogs. |
+
+## Visual composition pass
+
+Saffron & Ember uses the contrast of a dark wine dining room and warm, uncoated-paper menu screens. Bold compact system typography keeps labels readable without a font request. Clay controls, restrained dividers and the real venue/dish photography carry the identity; the phone keeps its first-screen actions and 44px touch targets. This is a visual-only update; the fictional catalogue and local-only workflows are unchanged.
