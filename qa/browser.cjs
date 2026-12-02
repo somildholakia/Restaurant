@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
 const {chromium}=require('playwright');
 const types={'.mjs':'application/javascript','.html':'text/html; charset=utf-8','.css':'text/css','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{
- const fn=path.join(process.cwd(),'dist',req.url==='/'?'index.html':req.url);
+ const pathname=new URL(req.url,'http://localhost').pathname; const fn=path.join(process.cwd(),'dist',pathname==='/'?'index.html':pathname);
  if(!fs.existsSync(fn)){res.writeHead(404).end();return;}
  res.setHeader('Content-Type',types[path.extname(fn)]||'text/plain');fs.createReadStream(fn).pipe(res);
 });
@@ -126,6 +126,63 @@ const server=http.createServer((req,res)=>{
  await page.getByText('Compare a week of service',{exact:true}).click();
  assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
  await page.keyboard.press('Escape');
+ const extras=await browser.newPage({viewport:{width:1440,height:900}});
+ await extras.goto(base,{waitUntil:'networkidle'});
+ await extras.getByRole('button',{name:'Coal-Roasted Pumpkin',exact:true}).click();
+ const detailExtra=extras.getByRole('dialog',{name:'Coal-Roasted Pumpkin'});
+ await detailExtra.getByRole('button',{name:'Add serving to table plan'}).click();
+ await detailExtra.getByText('Share this dish',{exact:true}).click();
+ const deep=await detailExtra.getByRole('textbox',{name:'Dish link'}).inputValue();
+ assert.match(deep,/dish=coal-pumpkin#menu$/);
+ await detailExtra.getByRole('button',{name:'Close dish details'}).click();
+ await extras.getByRole('button',{name:'Increase Coal-Roasted Pumpkin'}).click();
+ assert.match(await extras.locator('#plan-total').innerText(),/₹1,380/);
+ await extras.reload({waitUntil:'networkidle'});
+ assert.equal(await extras.locator('#plan-lines output').innerText(),'2');
+ const planWait=extras.waitForEvent('download');
+ await extras.getByRole('button',{name:'Download table plan'}).click();
+ const plan=await planWait;
+ assert.equal(plan.suggestedFilename(),'saffron-ember-table-plan.txt');
+ assert.match(fs.readFileSync(await plan.path(),'utf8'),/2 × Coal-Roasted Pumpkin.*₹1,380/);
+ await extras.getByRole('button',{name:'Decrease Coal-Roasted Pumpkin'}).click();
+ assert.match(await extras.locator('#plan-total').innerText(),/₹690/);
+ assert.match(await extras.locator('#service-status').innerText(),/Within sample service|Next sample service/);
+ assert.match(await extras.locator('#service-clock').innerText(),/Mumbai local time.*IST/);
+ await extras.goto(deep,{waitUntil:'networkidle'});
+ await extras.getByRole('dialog',{name:'Coal-Roasted Pumpkin'}).waitFor();
+ await extras.close();
+ for(const width of [320,390]){
+  const mobile=await browser.newPage({viewport:{width,height:width===320?700:844},isMobile:true,hasTouch:true});
+  await mobile.goto(base,{waitUntil:'networkidle'});
+  assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth),width);
+  const mobileBook=mobile.locator('.hero').getByRole('button',{name:'Reserve a table'});
+  const mobileMenu=mobile.locator('.hero').getByRole('link',{name:'Explore the menu'});
+  for(const target of [mobileBook,mobileMenu]){
+   const box=await target.boundingBox();assert.ok(box&&box.height>=44&&box.y+box.height<=(width===320?700:844));
+  }
+  if(width===390&&process.env.MOBILE_SCREENSHOT)await mobile.screenshot({path:process.env.MOBILE_SCREENSHOT,type:'jpeg',quality:85});
+  const mobileNav=mobile.locator('.nav-toggle');
+  await mobileNav.tap();await mobile.getByRole('link',{name:'Plan a table',exact:true}).tap();
+  assert.equal(await mobileNav.getAttribute('aria-expanded'),'false');
+  await mobileMenu.tap();await mobile.getByLabel('Find a dish').fill('pumpkin');
+  assert.equal(await mobile.locator('.dish').count(),1);
+  await mobile.getByRole('button',{name:'Coal-Roasted Pumpkin',exact:true}).tap();
+  await mobile.getByRole('button',{name:'Add serving to table plan'}).tap();
+  const close=mobile.getByRole('button',{name:'Close dish details'});
+  assert.equal(Math.floor((await close.boundingBox()).height),44);
+  await close.tap();
+  assert.equal(await mobile.getByRole('button',{name:'Coal-Roasted Pumpkin',exact:true}).evaluate(n=>document.activeElement===n),true);
+  await mobileBook.tap();
+  const booking=mobile.getByRole('dialog',{name:'Your table.'});
+  assert.equal(await booking.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  for(const name of ['Date','Guests','Time']){
+   const size=await booking.getByLabel(name,{exact:true}).boundingBox();
+   assert.ok(size&&size.height>=44);
+  }
+  await booking.getByRole('button',{name:'Close reservation'}).tap();
+  assert.equal(await mobileBook.evaluate(n=>document.activeElement===n),true);
+  await mobile.close();
+ }
  const storageBlocked=await browser.newPage();
  await storageBlocked.addInitScript(()=>{Storage.prototype.getItem=Storage.prototype.setItem=()=>{throw new Error('Storage unavailable')}});
  await storageBlocked.goto(base,{waitUntil:'networkidle'});
@@ -133,6 +190,6 @@ const server=http.createServer((req,res)=>{
  assert.equal(await storageBlocked.locator('#saved-count').innerText(),'1');
  await storageBlocked.close();
  assert.deepEqual(errors,[]);
- console.log('Browser checks passed: menu search, diet and exclusion filters, details, save/reload, tasting estimate, availability calendar, booking review/confirm, download, management edit/cancel/reload, mobile, keyboard focus; no errors.');
+ console.log('Browser checks passed: menu search, diet and exclusion filters, details, save/reload, tasting estimate, availability calendar, booking review/confirm, download, management edit/cancel/reload, share links, plan download and persistence, live hours, 320/390px touch, first-screen actions, and keyboard focus; no errors.');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

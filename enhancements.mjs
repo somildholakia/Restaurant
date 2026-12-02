@@ -47,3 +47,28 @@ export function calendarEvent(record){
     `DTSTART:${stamp(record.minutes)}`,`DTEND:${stamp(record.minutes+90)}`,'SUMMARY:Saffron & Ember (sample reservation)',
     `DESCRIPTION:Fictional reservation for ${record.guests} guests. No real booking.`,'END:VEVENT','END:VCALENDAR',''].join('\r\n');
 }
+
+export function normalizePlan(raw){
+ const entries=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+ return Object.fromEntries(catalogue.flatMap(dish=>{
+  const quantity=entries[dish.id];
+  return Number.isInteger(quantity)&&quantity>0&&quantity<=12?[[dish.id,quantity]]:[];
+ }));
+}
+export function planLines(plan){
+ const safe=normalizePlan(plan);
+ return catalogue.filter(dish=>safe[dish.id]).map(dish=>({id:dish.id,name:dish.name,quantity:safe[dish.id],subtotal:dish.price*safe[dish.id]}));
+}
+export function serviceStatus(now=clock()){
+ const dayFor=date=>new Date(date+'T12:00:00Z').getUTCDay();
+ const closing=day=>day===0||day>=5?23*60:22*60;
+ const day=dayFor(now.date);
+ if(day!==1&&now.minutes>=18*60&&now.minutes<closing(day))return {open:true,closing:closing(day),date:now.date};
+ const offset=day!==1&&now.minutes<18*60?0:1;
+ let next=addDays(now.date,offset);
+ if(dayFor(next)===1)next=addDays(next,1);
+ return {open:false,closing:closing(dayFor(next)),date:next};
+}
+export function dishFromUrl(raw){
+ try{const key=new URL(raw).searchParams.get('dish');return catalogue.find(item=>item.id===key)??null}catch{return null}
+}

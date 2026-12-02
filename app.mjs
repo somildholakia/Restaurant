@@ -1,5 +1,5 @@
 import {courses,rupees,clock,addDays,getSlots,showSlot,upcoming} from './menu.mjs';
-import {catalogue,ingredients,filterCatalogue,tasting,tastingTotal,calendarWeek,validBooking,calendarEvent} from './enhancements.mjs';
+import {catalogue,ingredients,filterCatalogue,tasting,tastingTotal,calendarWeek,validBooking,calendarEvent,planLines,normalizePlan,serviceStatus,dishFromUrl} from './enhancements.mjs';
 
 const $=s=>document.querySelector(s);
 const make=(tag,text,cls)=>{
@@ -60,14 +60,18 @@ const dishDialog=$('#dish-dialog'),dishSave=$('#dish-save');
 let currentDish=null,dishOpener=null;
 dishSave.addEventListener('click',()=>{if(currentDish)toggleSaved(currentDish,dishSave,true)});
 dishDialog.querySelector('.close').addEventListener('click',()=>dishDialog.close());
-dishDialog.addEventListener('close',()=>{if(dishOpener?.isConnected)dishOpener.focus();else savedToggle.focus()});
+dishDialog.addEventListener('close',()=>{if(dishOpener?.isConnected)dishOpener.focus();else search.focus()});
 function openDish(dish,el){
   currentDish=dish;dishOpener=el;
   $('#dish-course').textContent=dish.category.toUpperCase()+' · '+rupees.format(dish.price);
   $('#dish-title').textContent=dish.name;
   $('#dish-story').textContent=dish.story;
   $('#dish-ingredients').textContent='Listed ingredients of note: '+(dish.ingredients.join(', ')||'none marked')+'. Sample information only; not an allergy assurance.';
-  syncSaved(dish,dishSave,true);dishDialog.showModal();
+  const url=new URL(location.href);url.search='';url.searchParams.set('dish',dish.id);url.hash='menu';
+  $('#dish-link').value=url.toString();$('#share-status').textContent='';dishDialog.querySelector('details').open=false;
+  $('#dish-plan-status').textContent='';$('#plan-add').disabled=(plan[dish.id]??0)>=12;
+  syncSaved(dish,dishSave,true);if(!dishDialog.open)dishDialog.showModal();
+
 }
 function renderMenu(){
   const state=activeFilters(),result=filterCatalogue(state);
@@ -123,8 +127,63 @@ let opener,week=0,pending=null,editing=false;
 let reservation=store.read('reservation',null);
 if(!validBooking(reservation))reservation=null;
 const shortDay=new Intl.DateTimeFormat('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'Asia/Kolkata'});
+let plan=normalizePlan(store.read('table-plan',{}));
+function renderPlan(){
+  const lines=planLines(plan),list=$('#plan-lines');
+  list.replaceChildren(...lines.map(line=>{
+    const row=make('li'),stepper=make('div',null,'plan-stepper');
+    row.dataset.id=line.id;
+    const minus=button('−','filter',()=>changePlan(line.id,-1,'decrease'));
+    minus.dataset.step='decrease';minus.setAttribute('aria-label','Decrease '+line.name);
+    const plus=button('+','filter',()=>changePlan(line.id,1,'increase'));
+    plus.dataset.step='increase';plus.setAttribute('aria-label','Increase '+line.name);plus.disabled=line.quantity>=12;
+    const counter=make('output',String(line.quantity));counter.setAttribute('aria-label','Servings of '+line.name);
+    stepper.append(minus,counter,plus);
+    row.append(make('span',line.name+' · '+rupees.format(line.subtotal)),stepper);return row;
+  }));
+  $('#plan-empty').hidden=Boolean(lines.length);$('#save-plan').disabled=!lines.length;
+  $('#plan-total').textContent=lines.length?'Sample total · '+rupees.format(lines.reduce((n,line)=>n+line.subtotal,0)):'';
+}
+function changePlan(id,delta,focusStep){
+  const quantity=Math.max(0,Math.min(12,(plan[id]??0)+delta));
+  if(quantity)plan[id]=quantity;else delete plan[id];store.write('table-plan',plan);renderPlan();
+  if(!focusStep)return;
+  const row=[...$('#plan-lines').children].find(node=>node.dataset.id===id);
+  (row?.querySelector('[data-step="'+focusStep+'"]:not(:disabled)')??row?.querySelector('button:not(:disabled)')??$('#plan a')).focus();
+}
+function downloadBlob(data,type,name){
+  const url=URL.createObjectURL(new Blob([data],{type}));const link=make('a');
+  link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+$('#plan-add').addEventListener('click',()=>{
+ if(!currentDish)return;changePlan(currentDish.id,1);const quantity=plan[currentDish.id];
+ $('#dish-plan-status').textContent=quantity+' '+(quantity===1?'serving':'servings')+' in your table plan.';$('#plan-add').disabled=quantity>=12;
+ if(quantity>=12)dishSave.focus();
+});
+$('#save-plan').addEventListener('click',()=>{
+ const lines=planLines(plan);if(!lines.length)return;
+ const text=['Saffron & Ember · sample table plan',...lines.map(line=>line.quantity+' × '+line.name+' — '+rupees.format(line.subtotal)),'Sample total: '+rupees.format(lines.reduce((n,line)=>n+line.subtotal,0)),'This is not an order, reservation, or payment.',''].join('\n');
+ downloadBlob(text,'text/plain;charset=utf-8','saffron-ember-table-plan.txt');
+});
+$('#copy-dish-link').addEventListener('click',async()=>{
+ const field=$('#dish-link'),status=$('#share-status');
+ try{await navigator.clipboard.writeText(field.value);status.textContent='Dish link copied.'}
+ catch{field.focus();field.select();status.textContent='Link selected. Use your device’s copy command.'}
+});
+renderPlan();
+const linkedDish=dishFromUrl(location.href);
+if(linkedDish)openDish(linkedDish,list.querySelector('[data-id="'+linkedDish.id+'"] .dish-title'));
 const dateLabel=new Intl.DateTimeFormat('en-IN',{dateStyle:'full',timeZone:'Asia/Kolkata'});
 const asDate=value=>new Date(value+'T12:00:00Z');
+const serviceTime=new Intl.DateTimeFormat('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'});
+function updateService(){
+  const now=clock(),value=serviceStatus(now);
+  const timing=value.open?'Within sample service hours · until '+showSlot(value.closing):'Next sample service · '+(value.date===now.date?'today':dateLabel.format(asDate(value.date)))+' at 6:00 PM';
+  if($('#service-status').textContent!==timing)$('#service-status').textContent=timing;
+  $('#service-clock').textContent='Mumbai local time: '+serviceTime.format(new Date())+' IST. This is a fictional venue.';
+}
+updateService();setInterval(updateService,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateService()});
 const bookingDescription=r=>`${r.guests} ${r.guests===1?'guest':'guests'} · ${dateLabel.format(asDate(r.date))} · ${showSlot(r.minutes)} IST`;
 function refreshDateButtons(now){
   const dates=upcoming(Number(guests.value),now);
@@ -198,9 +257,7 @@ $('#confirm-booking').addEventListener('click',()=>{
 });
 function download(){
   const data=calendarEvent(reservation);if(!data)return;
-  const url=URL.createObjectURL(new Blob([data],{type:'text/calendar;charset=utf-8'}));
-  const link=make('a');link.href=url;link.download=reservation.id+'.ics';document.body.append(link);link.click();link.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),1500);
+  downloadBlob(data,'text/calendar;charset=utf-8',reservation.id+'.ics');
 }
 $('#export').addEventListener('click',download);
 $('#done').addEventListener('click',()=>dialog.close());

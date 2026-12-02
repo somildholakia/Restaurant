@@ -34,3 +34,22 @@ test('ICS contains a validated 90-minute sample and converts Mumbai time to UTC'
  assert.equal(calendarEvent({...data,id:'bad'}),null);
  assert.equal(calendarEvent({...data,date:'2026-12-07'}),null);
 });
+
+test('table plan keeps known integer portions only; totals use individual dish prices',async()=>{
+ const {normalizePlan,planLines}=await import('../enhancements.mjs');
+ assert.deepEqual(normalizePlan({'corn-chaat':2,'coal-pumpkin':13,'ember-chicken':1.1,'kokum-spritz':0,unknown:3}),{'corn-chaat':2});
+ assert.deepEqual(planLines({'corn-chaat':2}),[{id:'corn-chaat',name:'Charred Corn Chaat',quantity:2,subtotal:760}]);
+});
+test('Mumbai service status crosses closing, midnight, and Monday correctly',async()=>{
+ const {serviceStatus}=await import('../enhancements.mjs');
+ assert.deepEqual(serviceStatus({date:'2026-12-06',minutes:22*60+59}),{open:true,closing:23*60,date:'2026-12-06'});
+ assert.deepEqual(serviceStatus({date:'2026-12-06',minutes:23*60}),{open:false,closing:22*60,date:'2026-12-08'});
+ assert.deepEqual(serviceStatus({date:'2026-12-07',minutes:40}),{open:false,closing:22*60,date:'2026-12-08'});
+ assert.deepEqual(serviceStatus({date:'2026-12-09',minutes:17*60+59}),{open:false,closing:22*60,date:'2026-12-09'});
+});
+test('dish share URLs resolve strict, public menu IDs only',async()=>{
+ const {dishFromUrl}=await import('../enhancements.mjs');
+ assert.equal(dishFromUrl('https://example.test/?dish=coal-pumpkin#menu').name,'Coal-Roasted Pumpkin');
+ assert.equal(dishFromUrl('https://example.test/?dish=__proto__'),null);
+ assert.equal(dishFromUrl('not a url'),null);
+});

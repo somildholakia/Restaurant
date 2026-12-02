@@ -38,3 +38,10 @@ To replay the browser check: install Playwright locally (`npm install --no-save 
 | Reservation review | Separates availability selection from final confirmation, validates again at confirmation and preserves inputs when returning to edit. Chromium checks review, back and final confirmation. |
 | Local reservation management | Validates loaded sample data and allows rescheduling with stable confirmation ID or explicit cancellation. Persisted cancellation verified after a reload. Stores no personal data. |
 | Calendar export | Validates the booking, converts Mumbai times to UTC, distinguishes the event as fictional and offers a local download; tests inspect ICS payload and the browser download. |
+
+## Phone-first third pass
+
+- **À-la-carte table planner:** Add dishes from details, adjust servings in a private editable estimate, and download the plan as plain text. The plan persists only in this browser and never places an order. Unit checks reject unknown dishes and invalid quantities. The browser test verifies adjust, reload and exported totals.
+- **Shareable dish cards:** Copy a direct public link or select it manually where clipboard access is unavailable. A recipient opens the correct detail without sharing saved items, dietary preferences, or table-plan state. Tests cover strict IDs, deep-link opening and invalid input.
+- **Mumbai service clock:** Shows whether the current Mumbai time is within the fictional service hours and the next sample service if not. It tracks Sunday close/Monday off and refreshes when the tab becomes visible. This is not a live restaurant or capacity feed.
+- **Phone usability:** Both hero actions fit in the first screen at 320 and 390px. Responsive two-column phone navigation, 44px touch targets, 16px form inputs to avoid iOS focus zoom, scrollable dialogs bounded to the dynamic viewport, and deliberate focus return. Playwright uses touch contexts at both widths and checks navigation, dish details, planning, the reservation form and focus restoration. Browser emulation does not substitute for a physical-device keyboard test.
