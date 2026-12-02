@@ -1,94 +1,223 @@
-import { courses,dishes,rupees,clock,addDays,getSlots,showSlot,upcoming } from './menu.mjs';
+import {courses,rupees,clock,addDays,getSlots,showSlot,upcoming} from './menu.mjs';
+import {catalogue,ingredients,filterCatalogue,tasting,tastingTotal,calendarWeek,validBooking,calendarEvent} from './enhancements.mjs';
 
-const $ = s => document.querySelector(s);
-const make = (tag, text, cls) => {
-  const node = document.createElement(tag);
-  if(text) node.textContent=text;
-  if(cls) node.className=cls;
+const $=s=>document.querySelector(s);
+const make=(tag,text,cls)=>{
+  const node=document.createElement(tag);
+  if(text)node.textContent=text;
+  if(cls)node.className=cls;
   return node;
 };
-const courseButtons = [], veg = $('#veg');
-let selected=courses[0];
-for (const course of courses) {
-  const button=make('button',course,'filter');
-  button.type='button';
-  button.addEventListener('click',()=>{selected=course; renderMenu();});
-  courseButtons.push(button);
-  $('#courses').append(button);
+const button=(text,cls,action)=>{
+  const node=make('button',text,cls);
+  node.type='button';node.addEventListener('click',action);
+  return node;
+};
+const store={
+  read(key,fallback){try{return JSON.parse(localStorage.getItem('se-demo-'+key))??fallback}catch{return fallback}},
+  write(key,data){try{localStorage.setItem('se-demo-'+key,JSON.stringify(data));return true}catch{return false}}
+};
+const courseButtons=[];
+const veg=$('#veg'),vegan=$('#vegan'),search=$('#menu-search'),savedToggle=$('#saved-only'),filters=$('#ingredients'),list=$('#menu-list');
+let selected=courses[0],savedOnly=false;
+const storedSaved=store.read('saved',[]);
+let saved=Array.isArray(storedSaved)?storedSaved.filter(id=>catalogue.some(d=>d.id===id)):[];
+for(const course of courses){
+  const el=button(course,'filter',()=>{selected=course;renderMenu()});
+  courseButtons.push(el);$('#courses').append(el);
 }
-function renderMenu() {
-  for(const button of courseButtons) button.setAttribute('aria-pressed',String(button.textContent===selected));
-  const result=dishes.filter(item=>(selected===courses[0]||selected===item.category)&&(!veg.checked||item.veg));
-  $('#menu-list').replaceChildren(...result.map(item=>{
-    const card=make('article',null,'dish');
-    card.append(make('h3',item.name),make('span',rupees.format(item.price),'price'),make('p',item.description));
+for(const ingredient of ingredients){
+  const label=make('label',null,'veg'),input=make('input');
+  input.type='checkbox';input.value=ingredient;input.addEventListener('change',renderMenu);
+  label.append(input,document.createTextNode(' '+ingredient));filters.append(label);
+}
+function activeFilters(){
+  return {course:selected,query:search.value,vegetarian:veg.checked,vegan:vegan.checked,exclude:[...filters.querySelectorAll('input:checked')].map(el=>el.value),saved,savedOnly};
+}
+function syncSaved(dish,el,full=false){
+  const has=saved.includes(dish.id);
+  el.setAttribute('aria-pressed',String(has));
+  if(full)el.textContent=has?'Remove saved dish':'Save dish';
+  else {
+    el.setAttribute('aria-label','Save '+dish.name);
+    el.textContent=has?'♥':'♡';
+  }
+}
+function toggleSaved(dish,el,full){
+  saved=saved.includes(dish.id)?saved.filter(id=>id!==dish.id):[...saved,dish.id];
+  store.write('saved',saved);
+  syncSaved(dish,el,full);
+  if(savedOnly){
+    if(list.contains(el))savedToggle.focus();
+    renderMenu();
+  }else{
+    const card=list.querySelector('[data-id="'+dish.id+'"]');
+    if(card)syncSaved(dish,card.querySelector('.save-dish'));
+    $('#saved-count').textContent=saved.length;
+  }
+}
+const dishDialog=$('#dish-dialog'),dishSave=$('#dish-save');
+let currentDish=null,dishOpener=null;
+dishSave.addEventListener('click',()=>{if(currentDish)toggleSaved(currentDish,dishSave,true)});
+dishDialog.querySelector('.close').addEventListener('click',()=>dishDialog.close());
+dishDialog.addEventListener('close',()=>{if(dishOpener?.isConnected)dishOpener.focus();else savedToggle.focus()});
+function openDish(dish,el){
+  currentDish=dish;dishOpener=el;
+  $('#dish-course').textContent=dish.category.toUpperCase()+' · '+rupees.format(dish.price);
+  $('#dish-title').textContent=dish.name;
+  $('#dish-story').textContent=dish.story;
+  $('#dish-ingredients').textContent='Listed ingredients of note: '+(dish.ingredients.join(', ')||'none marked')+'. Sample information only; not an allergy assurance.';
+  syncSaved(dish,dishSave,true);dishDialog.showModal();
+}
+function renderMenu(){
+  const state=activeFilters(),result=filterCatalogue(state);
+  for(const el of courseButtons)el.setAttribute('aria-pressed',String(el.textContent===selected));
+  savedToggle.setAttribute('aria-pressed',String(savedOnly));$('#saved-count').textContent=saved.length;
+  $('#clear-filters').hidden=!state.query&&!state.vegetarian&&!state.vegan&&!state.exclude.length&&!savedOnly&&selected===courses[0];
+  list.replaceChildren(...result.map(dish=>{
+    const card=make('article',null,'dish');card.dataset.id=dish.id;
+    const heading=make('h3'),actions=make('div',null,'dish-actions');
+    const detail=button(dish.name,'dish-title',()=>openDish(dish,detail));
+    heading.append(detail);
+    const save=button('','save-dish',()=>toggleSaved(dish,save,false));
+    syncSaved(dish,save);
+    actions.append(make('span',rupees.format(dish.price),'price'),save);
+    card.append(heading,actions,make('p',dish.description));
     const tags=make('div',null,'tags');
-    if(item.veg) tags.append(make('span','Vegetarian','tag'));
-    tags.append(make('span',item.tag,'tag'));
-    card.append(tags);
-    return card;
+    if(dish.veg)tags.append(make('span',dish.vegan?'Vegan':'Vegetarian','tag'));
+    tags.append(make('span',dish.tag,'tag'));
+    card.append(tags);return card;
   }));
-  $('#menu-count').textContent=result.length===0?'No dishes match these filters. Try another course.':`${result.length} ${result.length===1?'dish':'dishes'} shown`;
+  $('#menu-count').textContent=result.length===0?(savedOnly&&saved.length===0?'No saved dishes yet. Save one with its heart button.':'No dishes match these filters. Try a reset.'):`${result.length} ${result.length===1?'dish':'dishes'} shown`;
 }
-veg.addEventListener('change',renderMenu);
+veg.addEventListener('change',()=>{if(!veg.checked&&vegan.checked)vegan.checked=false;renderMenu()});
+vegan.addEventListener('change',()=>{if(vegan.checked)veg.checked=true;renderMenu()});
+search.addEventListener('input',renderMenu);
+savedToggle.addEventListener('click',()=>{savedOnly=!savedOnly;renderMenu()});
+$('#clear-filters').addEventListener('click',()=>{
+  selected=courses[0];savedOnly=false;search.value='';veg.checked=false;vegan.checked=false;
+  for(const input of filters.querySelectorAll('input'))input.checked=false;
+  renderMenu();search.focus();
+});
 renderMenu();
 
-const toggle=$('.nav-toggle'), nav=$('#nav');
-function mobileNav(open) {nav.classList.toggle('open',open);toggle.setAttribute('aria-expanded',String(open));}
-toggle.addEventListener('click',()=>mobileNav(toggle.getAttribute('aria-expanded')!=='true'));
-nav.addEventListener('click',e=>{if(e.target.closest('a')) mobileNav(false);});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&toggle.getAttribute('aria-expanded')==='true'){mobileNav(false);toggle.focus();}});
-
-const dialog=$('#booking'), form=$('#booking-form'), confirm=$('#confirmation'), date=$('#date'), guests=$('#guests'), slot=$('#slot'), status=$('#booking-status'), submit=$('button[type=submit]');
-let opener;
-const quickDates=$('#quick-dates');
-const shortDay=new Intl.DateTimeFormat('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'Asia/Kolkata'});
-function renderQuickDates(now){
-  const dates=upcoming(Number(guests.value),now), current=[...quickDates.children].map(button=>button.dataset.date);
-  if(dates.join()!==current.join()) quickDates.replaceChildren(...dates.map(value=>{
-    const button=make('button',shortDay.format(new Date(value+'T12:00:00Z')),'quick-date');
-    button.type='button';button.dataset.date=value;
-    button.addEventListener('click',()=>{date.value=value;refreshSlots();});
-    return button;
-  }));
-  for(const button of quickDates.children) button.setAttribute('aria-pressed',String(button.dataset.date===date.value));
+function updateTasting(){
+  const key=$('#tasting-choice').value,count=Number($('#tasting-guests').value),option=tasting[key];
+  $('#tasting-dishes').replaceChildren(...option.dishes.map(id=>make('li',catalogue.find(d=>d.id===id).name)));
+  $('#tasting-total').textContent=`${rupees.format(option.price)} each · ${rupees.format(tastingTotal(key,count))} for ${count} guests (sample total)`;
 }
-function refreshSlots() {
-  const now=clock(), old=slot.value;
-  date.min=now.date;
-  date.max=addDays(now.date,30);
+$('#tasting-choice').addEventListener('change',updateTasting);
+$('#tasting-guests').addEventListener('change',updateTasting);
+updateTasting();
+
+const toggle=$('.nav-toggle'),nav=$('#nav');
+function mobileNav(open){nav.classList.toggle('open',open);toggle.setAttribute('aria-expanded',String(open))}
+toggle.addEventListener('click',()=>mobileNav(toggle.getAttribute('aria-expanded')!=='true'));
+nav.addEventListener('click',e=>{if(e.target.closest('a'))mobileNav(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&toggle.getAttribute('aria-expanded')==='true'){mobileNav(false);toggle.focus()}});
+
+const dialog=$('#booking'),form=$('#booking-form'),confirmed=$('#confirmation'),review=$('#review');
+const date=$('#date'),guests=$('#guests'),slot=$('#slot'),status=$('#booking-status'),submit=form.querySelector('button[type=submit]');
+const quickDates=$('#quick-dates'),calendar=$('#calendar-dates'),serviceCalendar=$('#service-calendar');
+let opener,week=0,pending=null,editing=false;
+let reservation=store.read('reservation',null);
+if(!validBooking(reservation))reservation=null;
+const shortDay=new Intl.DateTimeFormat('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'Asia/Kolkata'});
+const dateLabel=new Intl.DateTimeFormat('en-IN',{dateStyle:'full',timeZone:'Asia/Kolkata'});
+const asDate=value=>new Date(value+'T12:00:00Z');
+const bookingDescription=r=>`${r.guests} ${r.guests===1?'guest':'guests'} · ${dateLabel.format(asDate(r.date))} · ${showSlot(r.minutes)} IST`;
+function refreshDateButtons(now){
+  const dates=upcoming(Number(guests.value),now);
+  if(dates.join()!==[...quickDates.children].map(el=>el.dataset.date).join()){
+    quickDates.replaceChildren(...dates.map(value=>{
+      const el=button(shortDay.format(asDate(value)),'quick-date',()=>{date.value=value;const valueWeek=Array.from({length:5},(_,i)=>i).find(i=>calendarWeek(i,Number(guests.value),now).some(day=>day.date===value));week=valueWeek??0;refreshSlots()});
+      el.dataset.date=value;return el;
+    }));
+  }
+  for(const el of quickDates.children)el.setAttribute('aria-pressed',String(el.dataset.date===date.value));
+  const days=calendarWeek(week,Number(guests.value),now);
+  const signature=days.map(day=>day.date+':'+day.count).join(',');
+  if(calendar.dataset.signature!==signature){
+    calendar.dataset.signature=signature;
+    calendar.replaceChildren(...days.map(day=>{
+      const el=button('','calendar-date',()=>{date.value=day.date;refreshSlots()});
+      el.dataset.date=day.date;
+      el.append(make('strong',shortDay.format(asDate(day.date))),make('span',day.count?' '+day.count+' times':' Closed / full'));
+      el.disabled=!day.count;return el;
+    }));
+  }
+  for(const el of calendar.children)el.setAttribute('aria-pressed',String(el.dataset.date===date.value));
+  $('#week-prev').disabled=week===0;$('#week-next').disabled=week===4;
+  $('#week-label').textContent='Week '+(week+1)+' of 5';
+}
+function refreshSlots(preferred=slot.value){
+  const now=clock();
+  date.min=now.date;date.max=addDays(now.date,30);
   const options=getSlots(date.value,Number(guests.value),now);
-  renderQuickDates(now);
+  refreshDateButtons(now);
   slot.replaceChildren();
   const prompt=new Option(options.length?'Choose a time':'No times available','');
-  prompt.disabled=true;prompt.selected=true;
-  slot.append(prompt,...options.map(time=>new Option(showSlot(time),String(time))));
-  if(options.map(String).includes(old)) slot.value=old;
-  slot.disabled=options.length===0;
-  submit.disabled=options.length===0;
-  if(!date.value) status.textContent='Choose a date to see sample availability.';
-  else if(date.value<date.min||date.value>date.max) status.textContent='Choose a date within the next 30 days.';
+  prompt.disabled=true;prompt.selected=true;slot.append(prompt,...options.map(time=>new Option(showSlot(time),String(time))));
+  if(options.map(String).includes(preferred))slot.value=preferred;
+  slot.disabled=!options.length;submit.disabled=!options.length;
+  if(!date.value)status.textContent='Choose a date to see sample availability.';
+  else if(date.value<date.min||date.value>date.max)status.textContent='Choose a date within the next 30 days.';
   else status.textContent=options.length?`${options.length} sample times available · India Standard Time`:'No sample service available on this date. Try another day.';
 }
-function showForm(){confirm.hidden=true;form.hidden=false;refreshSlots();}
-document.querySelectorAll('.book').forEach(button=>button.addEventListener('click',()=>{
-  opener=button;showForm();dialog.showModal();date.focus();
-}));
-date.addEventListener('change',refreshSlots);
-guests.addEventListener('change',refreshSlots);
+function step(name){
+  form.hidden=name!=='form';review.hidden=name!=='review';confirmed.hidden=name!=='confirmed';
+}
+function startBooking(trigger,record=null){
+  opener=trigger;editing=Boolean(record);pending=null;week=0;
+  date.value=record?.date??'';guests.value=record?.guests?.toString()??'2';
+  serviceCalendar.open=false;
+  step('form');refreshSlots(record?.minutes?.toString()??'');dialog.showModal();date.focus();
+}
+document.querySelectorAll('.book').forEach(el=>el.addEventListener('click',()=>startBooking(el)));
+for(const el of [date,guests])el.addEventListener('change',()=>refreshSlots());
+$('#week-prev').addEventListener('click',()=>{if(week>0){week--;refreshSlots();if(!week)$('#week-next').focus()}});
+$('#week-next').addEventListener('click',()=>{if(week<4){week++;refreshSlots();if(week===4)$('#week-prev').focus()}});
 form.addEventListener('submit',e=>{
   e.preventDefault();
-  if(!getSlots(date.value,Number(guests.value)).includes(Number(slot.value))) {
-    refreshSlots();
-    status.textContent='That sample time is no longer available. Choose another one.';
-    return;
-  }
-  const day=new Intl.DateTimeFormat('en-IN',{dateStyle:'full',timeZone:'Asia/Kolkata'}).format(new Date(date.value+'T12:00:00Z'));
-  $('#summary').textContent=`${guests.value} ${guests.value==='1'?'guest':'guests'} · ${day} · ${showSlot(Number(slot.value))} IST. No real booking was made.`;
-  form.hidden=true;confirm.hidden=false;$('#done').focus();
+  const data={date:date.value,guests:Number(guests.value),minutes:Number(slot.value)};
+  if(!getSlots(data.date,data.guests).includes(data.minutes)){refreshSlots();return;}
+  pending=data;
+  $('#review-summary').textContent=bookingDescription(data)+'. This is a fictional booking; only one sample is kept in this browser.';
+  step('review');$('#confirm-booking').focus();
 });
-$('#edit').addEventListener('click',()=>{showForm();date.focus();});
-function close(){dialog.close();}
-$('.close').addEventListener('click',close);
-$('#done').addEventListener('click',close);
+$('#back-to-edit').addEventListener('click',()=>{step('form');refreshSlots();date.focus()});
+$('#confirm-booking').addEventListener('click',()=>{
+  if(!pending||!getSlots(pending.date,pending.guests).includes(pending.minutes)){
+    step('form');refreshSlots();status.textContent='That time is no longer available. Pick another sample time.';date.focus();return;
+  }
+  const id=editing&&reservation?reservation.id:'SE-'+Array.from(crypto.getRandomValues(new Uint8Array(4)),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
+  reservation={id,...pending};
+  const savedInBrowser=store.write('reservation',reservation);
+  $('#summary').textContent=`${bookingDescription(reservation)} · ${id}. ${savedInBrowser?'Saved only in this browser.':'Available in this tab only.'} No real booking was made.`;
+  step('confirmed');$('#done').focus();
+});
+function download(){
+  const data=calendarEvent(reservation);if(!data)return;
+  const url=URL.createObjectURL(new Blob([data],{type:'text/calendar;charset=utf-8'}));
+  const link=make('a');link.href=url;link.download=reservation.id+'.ics';document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+$('#export').addEventListener('click',download);
+$('#done').addEventListener('click',()=>dialog.close());
+dialog.querySelector('.close').addEventListener('click',()=>dialog.close());
 dialog.addEventListener('close',()=>opener?.focus());
+const manage=$('#manage'),manageOpen=$('#manage-open');
+let transfer=false;
+function paintManager(message=''){
+  $('#cancel-panel').open=false;
+  $('#management-actions').hidden=!reservation;
+  $('#managed-summary').textContent=message||(reservation?bookingDescription(reservation)+' · '+reservation.id+'. No real reservation was made.':'No sample reservation is saved in this browser.');
+}
+manageOpen.addEventListener('click',()=>{paintManager();manage.showModal()});
+manage.querySelector('.close').addEventListener('click',()=>manage.close());
+manage.addEventListener('close',()=>{if(!transfer&&!dialog.open)manageOpen.focus();transfer=false});
+$('#manage-edit').addEventListener('click',()=>{if(!reservation)return;transfer=true;manage.close();startBooking(manageOpen,reservation)});
+$('#manage-export').addEventListener('click',download);
+$('#manage-cancel').addEventListener('click',()=>{
+  reservation=null;store.write('reservation',null);paintManager('Sample reservation removed. No live booking was affected.');manage.querySelector('.close').focus();
+});
