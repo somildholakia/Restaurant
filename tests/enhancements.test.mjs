@@ -9,7 +9,7 @@ test('unique menu item links and coherent menu metadata',()=>{
 test('search uses multiple case-insensitive terms and can compose with all menu filters',()=>{
  assert.deepEqual(filterCatalogue({query:'  KOKUM corn  '}).map(d=>d.id),['corn-chaat']);
  assert.deepEqual(filterCatalogue({vegetarian:true,vegan:true,exclude:['Peanuts','Sesame'],savedOnly:true,saved:['corn-chaat','coal-pumpkin','pineapple-soda']}).map(d=>d.id),['pineapple-soda']);
- assert.deepEqual(filterCatalogue({course:'Dessert',vegan:true}),[]);
+ assert.deepEqual(filterCatalogue({course:'Dessert',vegan:true}).map(item=>item.id),['coconut-jaggery','coal-pineapple']);
 });
 test('tasting estimates use exact INR pricing for supported table sizes',()=>{
  assert.equal(tastingTotal('coast',6),7740);
@@ -52,4 +52,22 @@ test('dish share URLs resolve strict, public menu IDs only',async()=>{
  assert.equal(dishFromUrl('https://example.test/?dish=coal-pumpkin#menu').name,'Coal-Roasted Pumpkin');
  assert.equal(dishFromUrl('https://example.test/?dish=__proto__'),null);
  assert.equal(dishFromUrl('not a url'),null);
+});
+
+test('expanded menu IDs, dietary information and matching dish links are consistent',async()=>{
+ const {catalogue,ingredients,notebook}=await import('../enhancements.mjs');
+ assert.equal(catalogue.length,16);
+ assert.ok(catalogue.every(dish=>/^[a-z-]+$/.test(dish.id)&&dish.story.length>80&&dish.pair!==dish.id));
+ assert.ok(catalogue.every(dish=>dish.ingredients.every(item=>ingredients.includes(item))&&catalogue.some(other=>other.id===dish.pair)));
+ assert.ok(catalogue.filter(dish=>dish.vegan).every(dish=>dish.veg&&!dish.ingredients.some(item=>['Dairy','Fish','Shellfish'].includes(item))));
+ assert.ok(notebook.every(note=>note.copy.length>65&&catalogue.some(dish=>dish.id===note.id)));
+});
+test('sorting is deterministic and can combine with course, ingredients and search',async()=>{
+ const {filterCatalogue}=await import('../enhancements.mjs');
+ const low=filterCatalogue({course:'From the fire',vegan:true,exclude:['Sesame'],sort:'price-low'});
+ assert.deepEqual(low.map(item=>item.id),['lime-rice']);
+ const all=filterCatalogue({course:'Drinks',sort:'price-high'});
+ assert.deepEqual(all.map(item=>item.price),[380,370,360,350]);
+ const names=filterCatalogue({vegan:true,sort:'name'}).map(item=>item.name);
+ assert.deepEqual(names,[...names].sort((a,b)=>a.localeCompare(b)));
 });

@@ -5,7 +5,7 @@ const now={date:'2026-12-02',minutes:17*60+45};
 test('catalogue dishes have unique names, courses, finite positive prices and marked vegetarian options',()=>{
   assert.equal(new Set(dishes.map(d=>d.name)).size,dishes.length);
   for(const d of dishes){assert.ok(courses.includes(d.category));assert.ok(Number.isFinite(d.price)&&d.price>0);assert.equal(typeof d.veg,'boolean');}
-  assert.equal(dishes.filter(d=>d.veg).length,5);
+  assert.equal(dishes.filter(d=>d.veg).length,13);
 });
 test('sample service closes Mondays and blocks past and out of range dates',()=>{
   for(const date of ['2026-12-07','2026-12-01','2027-01-02','not-a-date']) assert.deepEqual(getSlots(date,2,now),[]);

@@ -17,13 +17,13 @@ const server=http.createServer((req,res)=>{
  await page.goto(base,{waitUntil:'networkidle',timeout:25000});
  assert.match(await page.title(),/Saffron & Ember/);
  await page.getByRole('heading',{name:'Good food. Slow evenings.'}).waitFor();
- assert.equal(await page.locator('.dish').count(),8);
+ assert.equal(await page.locator('.dish').count(),16);
  if(process.env.SCREENSHOT_PATH) await page.screenshot({path:process.env.SCREENSHOT_PATH,type:'jpeg',quality:85});
  await page.getByRole('button',{name:'From the fire'}).click();
- assert.equal(await page.locator('.dish').count(),3);
+ assert.equal(await page.locator('.dish').count(),5);
  await page.getByLabel('Vegetarian',{exact:true}).check();
- assert.equal(await page.locator('.dish').count(),1);
- assert.match(await page.locator('.dish').first().innerText(),/Coal-Roasted Pumpkin/);
+ assert.equal(await page.locator('.dish').count(),3);
+ assert.match(await page.locator('[data-id="coal-pumpkin"]').innerText(),/Coal-Roasted Pumpkin/);
  await page.getByRole('button',{name:'Reset menu filters'}).click();
  await page.getByLabel('Find a dish').fill('KOKUM CORN');
  assert.equal(await page.locator('.dish').count(),1);
@@ -32,7 +32,7 @@ const server=http.createServer((req,res)=>{
  assert.match(await page.locator('#menu-count').innerText(),/No dishes match/);
  await page.getByRole('button',{name:'Reset menu filters'}).click();
  await page.getByLabel('Vegan',{exact:true}).check();
- assert.equal(await page.locator('.dish').count(),4);
+ assert.equal(await page.locator('.dish').count(),11);
  const dish=page.getByRole('button',{name:'Coal-Roasted Pumpkin',exact:true});
  await dish.click();
  const detail=page.getByRole('dialog',{name:'Coal-Roasted Pumpkin'});
@@ -128,6 +128,39 @@ const server=http.createServer((req,res)=>{
  await page.keyboard.press('Escape');
  const extras=await browser.newPage({viewport:{width:1440,height:900}});
  await extras.goto(base,{waitUntil:'networkidle'});
+ await extras.getByLabel('Sort dishes').selectOption('price-high');
+ assert.match(await extras.locator('.dish-title').first().innerText(),/Tandoor Seabass/);
+ await extras.getByRole('button',{name:'Drinks',exact:true}).click();
+ assert.equal(await extras.locator('.dish').count(),4);
+ await extras.getByLabel('Sort dishes').selectOption('price-low');
+ assert.match(await extras.locator('.dish-title').first().innerText(),/Kokum/);
+ await extras.getByRole('button',{name:'Reset menu filters'}).click();
+ await extras.getByLabel('Find a dish').fill('KOKUM CORN');
+ await extras.locator('.dish').first().evaluate(el=>el.setAttribute('data-qa-retained','yes'));
+ await extras.getByLabel('Find a dish').fill('kokum corn ');
+ assert.equal(await extras.locator('.dish').first().getAttribute('data-qa-retained'),'yes');
+ assert.equal(await extras.getByRole('button',{name:'Small plates',exact:true}).locator('.course-count').innerText(),'1');
+ await extras.getByRole('button',{name:'Jump to matching dishes'}).click();
+ assert.equal(await extras.locator('.dish-title').first().evaluate(el=>el===document.activeElement),true);
+ const filteredReady=extras.waitForEvent('download');
+ await extras.getByRole('button',{name:'Download these dishes'}).click();
+ const filteredFile=await filteredReady;const menuFile=fs.readFileSync(await filteredFile.path(),'utf8');
+ assert.equal(filteredFile.suggestedFilename(),'saffron-ember-menu.txt');
+ assert.match(menuFile,/Charred Corn Chaat/);assert.doesNotMatch(menuFile,/Seabass/);
+ await extras.getByRole('button',{name:'Reset menu filters'}).click();
+ const notebook=extras.getByRole('button',{name:'Read about Tamarind Mushroom Skewers'});
+ await notebook.click();
+ let notebookDetail=extras.getByRole('dialog',{name:'Tamarind Mushroom Skewers'});
+ await notebookDetail.getByRole('button',{name:'Pink Guava & Chilli Soda'}).click();
+ notebookDetail=extras.getByRole('dialog',{name:'Pink Guava & Chilli Soda'});
+ assert.equal(await notebookDetail.getByRole('heading').evaluate(el=>el===document.activeElement),true);
+ await notebookDetail.getByRole('button',{name:'Close dish details'}).click();
+ assert.equal(await notebook.evaluate(el=>el===document.activeElement),true);
+ await extras.getByLabel('Set menu').selectOption('seasonal');
+ assert.equal(await extras.locator('#tasting-dishes li').count(),4);
+ assert.match(await extras.locator('#tasting-note').innerText(),/shellfish, fish and gluten/);
+ await extras.getByText('What a sample evening looks like').click();
+ await extras.getByText(/never asks for contact details/).waitFor();
  await extras.getByRole('button',{name:'Coal-Roasted Pumpkin',exact:true}).click();
  const detailExtra=extras.getByRole('dialog',{name:'Coal-Roasted Pumpkin'});
  await detailExtra.getByRole('button',{name:'Add serving to table plan'}).click();
@@ -153,8 +186,10 @@ const server=http.createServer((req,res)=>{
  await extras.close();
  for(const width of [320,390]){
   const mobile=await browser.newPage({viewport:{width,height:width===320?700:844},isMobile:true,hasTouch:true});
+  await mobile.emulateMedia({reducedMotion:'reduce'});
   await mobile.goto(base,{waitUntil:'networkidle'});
   assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth),width);
+  assert.equal(await mobile.evaluate(()=>getComputedStyle(document.documentElement).scrollBehavior),'auto');
   const mobileBook=mobile.locator('.hero').getByRole('button',{name:'Reserve a table'});
   const mobileMenu=mobile.locator('.hero').getByRole('link',{name:'Explore the menu'});
   for(const target of [mobileBook,mobileMenu]){
@@ -190,6 +225,6 @@ const server=http.createServer((req,res)=>{
  assert.equal(await storageBlocked.locator('#saved-count').innerText(),'1');
  await storageBlocked.close();
  assert.deepEqual(errors,[]);
- console.log('Browser checks passed: menu search, diet and exclusion filters, details, save/reload, tasting estimate, availability calendar, booking review/confirm, download, management edit/cancel/reload, share links, plan download and persistence, live hours, 320/390px touch, first-screen actions, and keyboard focus; no errors.');
+ console.log('Browser checks passed: menu search, diet and exclusion filters, details, save/reload, tasting estimate, availability calendar, booking review/confirm, download, management edit/cancel/reload, expanded menu and pairings, filtered download, sort and focus, local plans and hours, 320/390px touch + reduced motion, first-screen actions, and keyboard focus; no errors.');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

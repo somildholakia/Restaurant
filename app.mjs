@@ -1,5 +1,5 @@
 import {courses,rupees,clock,addDays,getSlots,showSlot,upcoming} from './menu.mjs';
-import {catalogue,ingredients,filterCatalogue,tasting,tastingTotal,calendarWeek,validBooking,calendarEvent,planLines,normalizePlan,serviceStatus,dishFromUrl} from './enhancements.mjs';
+import {catalogue,ingredients,filterCatalogue,tasting,tastingTotal,calendarWeek,validBooking,calendarEvent,planLines,normalizePlan,serviceStatus,dishFromUrl,notebook} from './enhancements.mjs';
 
 const $=s=>document.querySelector(s);
 const make=(tag,text,cls)=>{
@@ -18,12 +18,14 @@ const store={
   write(key,data){try{localStorage.setItem('se-demo-'+key,JSON.stringify(data));return true}catch{return false}}
 };
 const courseButtons=[];
-const veg=$('#veg'),vegan=$('#vegan'),search=$('#menu-search'),savedToggle=$('#saved-only'),filters=$('#ingredients'),list=$('#menu-list');
-let selected=courses[0],savedOnly=false;
+const veg=$('#veg'),vegan=$('#vegan'),search=$('#menu-search'),savedToggle=$('#saved-only'),filters=$('#ingredients'),list=$('#menu-list'),menuSort=$('#menu-sort');
+let selected=courses[0],savedOnly=false,lastMenu='';
 const storedSaved=store.read('saved',[]);
 let saved=Array.isArray(storedSaved)?storedSaved.filter(id=>catalogue.some(d=>d.id===id)):[];
 for(const course of courses){
   const el=button(course,'filter',()=>{selected=course;renderMenu()});
+  el.dataset.course=course;el.setAttribute('aria-label',course);
+  const count=make('span',null,'course-count');count.setAttribute('aria-hidden','true');el.append(count);
   courseButtons.push(el);$('#courses').append(el);
 }
 for(const ingredient of ingredients){
@@ -32,7 +34,7 @@ for(const ingredient of ingredients){
   label.append(input,document.createTextNode(' '+ingredient));filters.append(label);
 }
 function activeFilters(){
-  return {course:selected,query:search.value,vegetarian:veg.checked,vegan:vegan.checked,exclude:[...filters.querySelectorAll('input:checked')].map(el=>el.value),saved,savedOnly};
+  return {course:selected,query:search.value,vegetarian:veg.checked,vegan:vegan.checked,exclude:[...filters.querySelectorAll('input:checked')].map(el=>el.value),saved,savedOnly,sort:menuSort.value};
 }
 function syncSaved(dish,el,full=false){
   const has=saved.includes(dish.id);
@@ -62,23 +64,32 @@ dishSave.addEventListener('click',()=>{if(currentDish)toggleSaved(currentDish,di
 dishDialog.querySelector('.close').addEventListener('click',()=>dishDialog.close());
 dishDialog.addEventListener('close',()=>{if(dishOpener?.isConnected)dishOpener.focus();else search.focus()});
 function openDish(dish,el){
-  currentDish=dish;dishOpener=el;
+  currentDish=dish;if(!dishDialog.open)dishOpener=el;
   $('#dish-course').textContent=dish.category.toUpperCase()+' · '+rupees.format(dish.price);
   $('#dish-title').textContent=dish.name;
   $('#dish-story').textContent=dish.story;
+  const pairing=catalogue.find(item=>item.id===dish.pair);
+  const pairingBox=$('#dish-pairing');pairingBox.hidden=!pairing;
+  if(pairing)pairingBox.replaceChildren(make('p','Try alongside this dish:'),button(pairing.name,'text-link',()=>openDish(pairing,null)));
   $('#dish-ingredients').textContent='Listed ingredients of note: '+(dish.ingredients.join(', ')||'none marked')+'. Sample information only; not an allergy assurance.';
   const url=new URL(location.href);url.search='';url.searchParams.set('dish',dish.id);url.hash='menu';
   $('#dish-link').value=url.toString();$('#share-status').textContent='';dishDialog.querySelector('details').open=false;
   $('#dish-plan-status').textContent='';$('#plan-add').disabled=(plan[dish.id]??0)>=12;
-  syncSaved(dish,dishSave,true);if(!dishDialog.open)dishDialog.showModal();
+  syncSaved(dish,dishSave,true);if(!dishDialog.open)dishDialog.showModal();else{dishDialog.scrollTop=0;$('#dish-title').focus()}
 
 }
 function renderMenu(){
   const state=activeFilters(),result=filterCatalogue(state);
-  for(const el of courseButtons)el.setAttribute('aria-pressed',String(el.textContent===selected));
+  const allMatches=filterCatalogue({...state,course:courses[0],sort:'kitchen'});
+  for(const el of courseButtons){
+   const course=el.dataset.course;
+   el.setAttribute('aria-pressed',String(course===selected));
+   el.querySelector('.course-count').textContent=course===courses[0]?allMatches.length:allMatches.filter(dish=>dish.category===course).length;
+  }
   savedToggle.setAttribute('aria-pressed',String(savedOnly));$('#saved-count').textContent=saved.length;
-  $('#clear-filters').hidden=!state.query&&!state.vegetarian&&!state.vegan&&!state.exclude.length&&!savedOnly&&selected===courses[0];
-  list.replaceChildren(...result.map(dish=>{
+  $('#clear-filters').hidden=!state.query&&!state.vegetarian&&!state.vegan&&!state.exclude.length&&!savedOnly&&state.sort==='kitchen'&&selected===courses[0];
+  const signature=result.map(item=>item.id+(saved.includes(item.id)?'+':'')).join(':');
+  if(signature!==lastMenu){lastMenu=signature;list.replaceChildren(...result.map(dish=>{
     const card=make('article',null,'dish');card.dataset.id=dish.id;
     const heading=make('h3'),actions=make('div',null,'dish-actions');
     const detail=button(dish.name,'dish-title',()=>openDish(dish,detail));
@@ -91,15 +102,17 @@ function renderMenu(){
     if(dish.veg)tags.append(make('span',dish.vegan?'Vegan':'Vegetarian','tag'));
     tags.append(make('span',dish.tag,'tag'));
     card.append(tags);return card;
-  }));
+  }));}
+  $('#jump-dishes').disabled=!result.length;$('#download-menu').disabled=!result.length;
   $('#menu-count').textContent=result.length===0?(savedOnly&&saved.length===0?'No saved dishes yet. Save one with its heart button.':'No dishes match these filters. Try a reset.'):`${result.length} ${result.length===1?'dish':'dishes'} shown`;
 }
 veg.addEventListener('change',()=>{if(!veg.checked&&vegan.checked)vegan.checked=false;renderMenu()});
 vegan.addEventListener('change',()=>{if(vegan.checked)veg.checked=true;renderMenu()});
 search.addEventListener('input',renderMenu);
+menuSort.addEventListener('change',renderMenu);
 savedToggle.addEventListener('click',()=>{savedOnly=!savedOnly;renderMenu()});
 $('#clear-filters').addEventListener('click',()=>{
-  selected=courses[0];savedOnly=false;search.value='';veg.checked=false;vegan.checked=false;
+  selected=courses[0];savedOnly=false;search.value='';menuSort.value='kitchen';veg.checked=false;vegan.checked=false;
   for(const input of filters.querySelectorAll('input'))input.checked=false;
   renderMenu();search.focus();
 });
@@ -108,11 +121,19 @@ renderMenu();
 function updateTasting(){
   const key=$('#tasting-choice').value,count=Number($('#tasting-guests').value),option=tasting[key];
   $('#tasting-dishes').replaceChildren(...option.dishes.map(id=>make('li',catalogue.find(d=>d.id===id).name)));
+  $('#tasting-note').textContent=key==='seasonal'?'The seafood example starts with crisp prawns, follows with seabass and rice, then cools down with coconut custard. Includes shellfish, fish and gluten.':key==='garden'?'A plant-based sample built around corn, pumpkin and pineapple. Includes peanuts and sesame.':'A mixed table of crisp corn, chicken and milk cake. Includes peanuts, dairy, gluten and tree nuts.';
   $('#tasting-total').textContent=`${rupees.format(option.price)} each · ${rupees.format(tastingTotal(key,count))} for ${count} guests (sample total)`;
 }
 $('#tasting-choice').addEventListener('change',updateTasting);
 $('#tasting-guests').addEventListener('change',updateTasting);
 updateTasting();
+$('#notebook-cards').replaceChildren(...notebook.map(entry=>{
+ const dish=catalogue.find(item=>item.id===entry.id);
+ const node=make('article',null,'notebook-card');
+ const view=button('Read about '+dish.name,'text-link',()=>openDish(dish,view));
+ node.append(make('h3',entry.heading),make('p',entry.copy),view);
+ return node;
+}));
 
 const toggle=$('.nav-toggle'),nav=$('#nav');
 function mobileNav(open){nav.classList.toggle('open',open);toggle.setAttribute('aria-expanded',String(open))}
@@ -159,6 +180,12 @@ $('#plan-add').addEventListener('click',()=>{
  if(!currentDish)return;changePlan(currentDish.id,1);const quantity=plan[currentDish.id];
  $('#dish-plan-status').textContent=quantity+' '+(quantity===1?'serving':'servings')+' in your table plan.';$('#plan-add').disabled=quantity>=12;
  if(quantity>=12)dishSave.focus();
+});
+$('#jump-dishes').addEventListener('click',()=>{list.querySelector('.dish-title')?.focus()});
+$('#download-menu').addEventListener('click',()=>{
+ const matches=filterCatalogue(activeFilters());if(!matches.length)return;
+ const text=['Saffron & Ember · sample menu',...matches.map(item=>item.category+' / '+item.name+' — '+rupees.format(item.price)+'\n'+item.description),'','Sample listed dishes only. This is not an order or an allergy assurance.',''].join('\n');
+ downloadBlob(text,'text/plain;charset=utf-8','saffron-ember-menu.txt');
 });
 $('#save-plan').addEventListener('click',()=>{
  const lines=planLines(plan);if(!lines.length)return;

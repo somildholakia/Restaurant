@@ -45,3 +45,22 @@ To replay the browser check: install Playwright locally (`npm install --no-save 
 - **Shareable dish cards:** Copy a direct public link or select it manually where clipboard access is unavailable. A recipient opens the correct detail without sharing saved items, dietary preferences, or table-plan state. Tests cover strict IDs, deep-link opening and invalid input.
 - **Mumbai service clock:** Shows whether the current Mumbai time is within the fictional service hours and the next sample service if not. It tracks Sunday close/Monday off and refreshes when the tab becomes visible. This is not a live restaurant or capacity feed.
 - **Phone usability:** Both hero actions fit in the first screen at 320 and 390px. Responsive two-column phone navigation, 44px touch targets, 16px form inputs to avoid iOS focus zoom, scrollable dialogs bounded to the dynamic viewport, and deliberate focus return. Playwright uses touch contexts at both widths and checks navigation, dish details, planning, the reservation form and focus restoration. Browser emulation does not substitute for a physical-device keyboard test.
+
+## Content release: twelve fresh review passes
+
+This release keeps the restaurant entirely fictional. It expands eight dishes to sixteen, with new writing for a whole sample evening, and leaves bookings, reminders, plans, and downloads local-only.
+
+| Pass | Inspected and improved | Evidence |
+| --- | --- | --- |
+| 1 | Filled gaps in small plates, hearth sides and mains, desserts, and alcohol-free drinks. | Tests verify sixteen unique dishes and real category counts for the fixtures. |
+| 2 | Wrote longer dish notes about method, texture, and serving order instead of generic filler. | Unit checks cover every story and linked pairing; browser opens the details. |
+| 3 | Moved metadata into each dish record instead of joining by array position; stable public/saved/plan IDs remain unchanged. | Unit checks match all known taxonomy and pairing references; reload and deep links still work. |
+| 4 | Added a mustard disclosure for the banana cutlet while keeping all filters explicitly limited to listed ingredients. | Metadata tests verify vegetarian/vegan relationships and known disclosure keys; browser exercises exclusions. |
+| 5 | Added keyboard-accessible kitchen, low/high price, and alphabetical sort options. | Unit checks sorting after compound filters; live-like browser checks both price directions. |
+| 6 | Kept per-course counts visible across active filters and made reset restore original kitchen order. | Browser checks small plates and result counts after searching, then resets. |
+| 7 | Stopped recreating dish cards when equivalent queries produce the same ordered results. | Browser stores a DOM marker and verifies that case/whitespace changes retain the actual element. |
+| 8 | Added a kitchen notebook about arranging a meal from crisp to hot to cool, with three entry points into real dish details. | Browser opens the mushroom note directly. |
+| 9 | Added suggested pairings in the same modal, with a focused heading after a swap and original trigger restored on close. | Browser follows the mushroom pairing to guava soda and verifies focus. |
+| 10 | Added a four-course coast sample and per-menu story/allergen notes distinct from à-la-carte prices. | Tests resolve every menu dish and verify the four course lines and disclosures. |
+| 11 | Expanded visit guidance without inventing a real address, phone number, payment, or booking; kept Mumbai sample hours and sample availability. | Browser opens visit guide and reruns time, reservation, amendment, cancellation, and calendar tests. |
+| 12 | Added keyboard focus directly to the first matching card and a lightweight plaintext filtered-menu export; rechecked 320/390px and reduced-motion mode. | Browser inspects the file's filtered contents, focus destination, 44px controls, first-screen actions, and touch dialogs. |
